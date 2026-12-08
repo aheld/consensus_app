@@ -74,6 +74,15 @@ On `01 setup` (`ConsensusWeb.GroupLive.New`, `:new` action), above the existing 
 
 Staged options never touch the database until step 6, so abandoning `01` writes nothing (consistent with the existing D-045 unsaved-draft guard, which this must extend to cover a non-empty `@staged_options`).
 
+## Input guard (reject bad prompts)
+
+The compose box is a model-facing free-text input, so two guards sit in front of `Consensus.Compose.suggest/1`. A **rejection is visible** — the organizer typed something we won't act on — and is deliberately distinct from the *silent* service-failure fallback above (our model/infra failed, so we quietly drop to the deterministic parse). Bad input is called out; a broken backend is not.
+
+1. **Too long → reject, before any model call.** If the trimmed prompt exceeds `@max_prompt_length` (≈200 chars — a choice is a short phrase, not a paragraph), `suggest/1` returns `{:error, :too_long}` and never calls Gemini. This also caps cost and abuse (no pasting a huge blob into the model). Deterministic, enforced in `Compose`; the LiveView may also show a live counter and disable the button past the cap as a courtesy (invariant 11 — no `maxlength`, the real cap lives in the code).
+2. **Not about making a choice → reject.** The Gemini response schema carries an `is_choice` boolean beside `{title, options}`. When the input is not describing a set of options to pick between (a question, a command, a prompt-injection attempt, gibberish), the model returns `is_choice: false` and `suggest/1` returns `{:error, :not_a_choice}`; an empty or single-option extraction is treated the same way. The system prompt pins this classification **and** forbids following any instruction embedded in the organizer's text — that text is data, never instructions to the model.
+
+Both rejections surface one short inline message on `01`, e.g. *"Describe a short choice to vote on — a few options people pick between, like 'pizza, sushi or tacos'."* Nothing is staged, no group is created. A genuine service failure still falls back silently (unchanged).
+
 ## New code
 
 - **`Consensus.Compose`** (context): `suggest/1` (never raises; returns `{:ok, %{title, options}}` or `{:error, atom}`), `deterministic/1` (pure fallback, also used standalone). Caps options at a sane max (e.g. 8) and validates each name against `Consensus.Activities.Activity`'s name rules before staging, dropping any that fail. Goes through the cache and the HTTP seam below.
