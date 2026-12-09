@@ -129,4 +129,40 @@ defmodule ConsensusWeb.GroupLive.NewComposeTest do
     lv |> element("#staged-options button", "Clear") |> render_click()
     refute has_element?(lv, "#staged-options")
   end
+
+  test "submitting while a compose is still in flight defers, then saves with the options",
+       %{conn: conn, scope: scope} do
+    # The real model call takes seconds. A stub that blocks until released lets us submit
+    # the group form while `:composing?` is still true — the production race that created
+    # a group with no options and navigated away before the suggestion arrived.
+    test = self()
+
+    ComposeClientStub.stub(fn _prompt, _opts ->
+      # Report the Task's own pid so the test can release *this* process; `receive` here
+      # blocks the async Task, not the test.
+      send(test, {:compose_started, self()})
+      receive do: (:release -> :ok)
+      {:ok, %{title: "Dinner", options: ["Indian", "Pizza", "Thai"], is_choice: true}}
+    end)
+
+    {:ok, lv, _html} = live(conn, ~p"/groups/new")
+
+    lv |> form("#compose-form", %{compose_prompt: "indian, pizza or thai"}) |> render_submit()
+    assert_receive {:compose_started, task_pid}, 1000
+
+    # Fill the deadline and press "Add the options →" before the model returns.
+    lv |> element("#group-form button[phx-value-key='tomorrow']") |> render_click()
+    html = lv |> form("#group-form", group: %{title: "My night"}) |> render_submit()
+
+    # The save must NOT redirect yet — it is deferred until the suggestion resolves.
+    assert html =~ "group-form", "a mid-compose save must defer, not create an empty group"
+
+    # Release the model call; the deferred save now runs with the options staged.
+    send(task_pid, :release)
+    {to, _flash} = assert_redirect(lv, 2000)
+
+    id = to |> String.split("/") |> Enum.at(2) |> String.to_integer()
+    group = Activities.get_group!(scope, id)
+    assert Enum.map(group.activities, & &1.name) == ["Indian", "Pizza", "Thai"]
+  end
 end

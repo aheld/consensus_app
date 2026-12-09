@@ -45,6 +45,7 @@ defmodule ConsensusWeb.GroupLive.New do
       |> assign(:composing?, false)
       |> assign(:compose_notice, nil)
       |> assign(:staged_options, [])
+      |> assign(:pending_save, nil)
       |> assign_organizer_form(%{})
       |> apply_action(socket.assigns.live_action, params)
 
@@ -254,20 +255,41 @@ defmodule ConsensusWeb.GroupLive.New do
   def handle_event("save", %{"group" => group_params} = params, socket) do
     {socket, group_params} = apply_custom_deadline(socket, params, group_params)
     socket = assign_organizer_form(socket, organizer_params(params), :validate)
+    group_params = keep_selected_deadline(group_params, socket)
 
-    save_group(socket, socket.assigns.live_action, keep_selected_deadline(group_params, socket))
+    if socket.assigns.composing? do
+      # A compose is still running (the real model call takes seconds). Saving now would
+      # create the group and navigate away before `handle_async` stages the options, so
+      # the suggestion the organizer is waiting on would be silently lost. Stash the
+      # submit and run it the moment the compose resolves — see `maybe_run_pending_save/1`.
+      {:noreply, assign(socket, :pending_save, {socket.assigns.live_action, group_params})}
+    else
+      save_group(socket, socket.assigns.live_action, group_params)
+    end
   end
 
   @impl true
   def handle_async(:compose, {:ok, result}, socket) do
-    {:noreply, socket |> assign(:composing?, false) |> apply_compose(result)}
+    socket |> assign(:composing?, false) |> apply_compose(result) |> maybe_run_pending_save()
   end
 
   # A crashed suggest task is a service failure like any other: fail silent, leave the
   # typed path exactly as it was (plan §6, "failure is silence").
   def handle_async(:compose, {:exit, _reason}, socket) do
-    {:noreply, socket |> assign(:composing?, false) |> assign(:compose_notice, nil)}
+    socket
+    |> assign(:composing?, false)
+    |> assign(:compose_notice, nil)
+    |> maybe_run_pending_save()
   end
+
+  # If the organizer pressed "Add the options →" while the compose was in flight, the
+  # submit was stashed (handle_event("save")); now that staging has happened (or failed),
+  # run it so their click is honoured with the options included. No pending save ⇒ no-op.
+  defp maybe_run_pending_save(%{assigns: %{pending_save: {action, group_params}}} = socket) do
+    socket |> assign(:pending_save, nil) |> save_group(action, group_params)
+  end
+
+  defp maybe_run_pending_save(socket), do: {:noreply, socket}
 
   # A good suggestion fills a blank title and stages the bare option names. It never
   # overwrites a title the organizer already typed, and it clears any prior notice.
