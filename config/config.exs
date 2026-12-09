@@ -64,6 +64,19 @@ config :consensus, Consensus.Mailer, adapter: Swoosh.Adapters.Local
 # are read by Consensus.LinkPreview.Cache and default to 6 hours / 5 minutes when unset.
 config :consensus, Consensus.LinkPreview, fetcher: Consensus.LinkPreview.Fetcher.Req
 
+# Consensus.Compose (describe-to-create) reaches Gemini through this client
+# (config/test.exs swaps in a stub). `model` is the one knob — a `-latest` alias so
+# it tracks current Flash, overridable at runtime via GEMINI_MODEL (config/runtime.exs);
+# swapping providers is a one-line client change. `api_key` is injected from the
+# GEMINI_API_KEY env var in any non-test environment (prod secret, or a dev var for a
+# live `mix phx.server`); test leaves it to the stub. With no key `suggest/1` runs its
+# deterministic fallback rather than failing (D-039 shape — see config/runtime.exs).
+config :consensus, Consensus.Compose,
+  client: Consensus.Compose.Client.Gemini,
+  endpoint: "https://generativelanguage.googleapis.com/v1beta",
+  model: "gemini-flash-latest",
+  request_timeout_ms: 8_000
+
 # The Consensus.Discovery provider registry: activity type => {adapter, opts}, read
 # with Map.get/3 and never branched on (CLAUDE.md product invariant 2; the shape is
 # docs/research/activity-discovery.md §4.4). Four types resolve to the SAME module

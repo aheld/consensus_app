@@ -457,6 +457,22 @@ fly secrets set ADMIN_PASSWORD='<STRONG_ADMIN_PASSWORD>' ADMIN_EMAIL='<YOUR_EMAI
   Use single quotes so your shell does not eat `$`, `!` or spaces. `ADMIN_USERNAME` is also
   supported (default `aheld`) if you want a different login name.
 
+- [ ] **3.3b — (Optional) feature secrets.** Two third-party keys unlock optional features
+      and follow the same D-039 shape — set either and the feature turns on, leave it unset
+      and the app still boots and runs without it:
+
+```bash
+fly secrets set RESEND_API_KEY='re_...' --app <FLY_APP_NAME>   # transactional email (magic links)
+fly secrets set GEMINI_API_KEY='...' --app <FLY_APP_NAME>      # describe-to-create compose assist
+```
+
+  `GEMINI_API_KEY` powers the describe-to-create compose box on `01 setup` (a typed
+  sentence → a staged title + options via Gemini Flash). Without it,
+  `Consensus.Compose.suggest/1` falls back to its deterministic parser (splits on
+  commas / "and" / "or") and `config/runtime.exs` logs a one-line warning naming the fix —
+  exactly as the mailer does for `RESEND_API_KEY`. The model string is overridable with the
+  non-secret `GEMINI_MODEL` env var (default `gemini-flash-latest`).
+
 - [ ] **3.4 — Confirm the names are stored** (values are never shown — you only see a digest
       and a timestamp):
 
@@ -464,7 +480,8 @@ fly secrets set ADMIN_PASSWORD='<STRONG_ADMIN_PASSWORD>' ADMIN_EMAIL='<YOUR_EMAI
 fly secrets list --app <FLY_APP_NAME>
 ```
 
-  You should see `SECRET_KEY_BASE`, and `ADMIN_PASSWORD` / `ADMIN_EMAIL` if you set them.
+  You should see `SECRET_KEY_BASE`, and `ADMIN_PASSWORD` / `ADMIN_EMAIL` / `RESEND_API_KEY` /
+  `GEMINI_API_KEY` if you set them.
   There is no Machine yet, so nothing restarts. Later, changing a secret restarts the running
   Machine so it picks up the new value — on a single-Machine app that is a few seconds of
   downtime.

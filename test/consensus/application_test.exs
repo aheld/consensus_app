@@ -132,6 +132,28 @@ defmodule Consensus.ApplicationTest do
              "Consensus.Discovery.Cache must start before ConsensusWeb.Endpoint accepts traffic"
     end
 
+    # docs/plans/describe-to-create-impl.md (Task 3): a third instance of the
+    # parameterised Consensus.LinkPreview.Cache, wrapped by Consensus.Compose.Cache and
+    # keyed by the normalized compose prompt. Same after-repo/before-endpoint range as its
+    # two siblings — the caching-from-first-commit working agreement is mandatory even
+    # though the hit rate is low.
+    test "starts the compose cache after the repo and before the endpoint" do
+      children = App.children()
+
+      repo = index_of(children, &(&1 == Consensus.Repo))
+      cache = index_of(children, &(&1 == Consensus.Compose.Cache))
+      endpoint = index_of(children, &(&1 == ConsensusWeb.Endpoint))
+
+      assert cache,
+             "Consensus.Compose.Cache is not in the supervision tree — " <>
+               "Consensus.Compose.suggest/1 would have nowhere to cache into"
+
+      assert repo < cache, "Consensus.Compose.Cache must start after Consensus.Repo"
+
+      assert cache < endpoint,
+             "Consensus.Compose.Cache must start before ConsensusWeb.Endpoint accepts traffic"
+    end
+
     # docs/plans/nominatim-lookup.md §1.4: the one-request-per-second slot both
     # Nominatim callers share. Without it in the tree every lookup degrades to
     # silence (a missing gate is a refusal, not a crash), which no request-level

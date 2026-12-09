@@ -44,6 +44,18 @@ config :consensus, Consensus.Mailer, adapter: Swoosh.Adapters.Test
 # when `fetch/1` runs inside a `start_async` Task. See its moduledoc.
 config :consensus, Consensus.LinkPreview, fetcher: Consensus.LinkPreviewStub
 
+# Consensus.Compose never calls Gemini in test. The stub lives in
+# test/support/compose_client_stub.ex and walks `$callers` so a stub a test installs
+# survives into the start_async Task the LiveView uses (same idiom as the two above).
+# A non-nil api_key is set here on purpose: `suggest/1` skips the client entirely when
+# no key is configured, so without this the stub would never be reached — the one test
+# that exercises the no-key path overrides it to nil for that case. The value is never
+# used for a real call; the stub ignores it. This merges onto config.exs's endpoint /
+# model / request_timeout_ms (Config merges keyword lists for the same key).
+config :consensus, Consensus.Compose,
+  client: Consensus.ComposeClientStub,
+  api_key: "test-key"
+
 # Consensus.Discovery in test resolves "restaurant" to the $callers-walking stub in
 # test/support/discovery_stub.ex (same idiom as Consensus.LinkPreviewStub — a stub a
 # test installs survives into start_async Tasks). Its default cache_policy is
