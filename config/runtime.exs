@@ -83,30 +83,6 @@ if config_env() == :dev and System.get_env("ASSIST_LIVE") == "1" do
     }
 end
 
-# GEMINI_MODEL overrides the describe-to-create model string in any environment,
-# so the model can be swapped (or pinned to a dated id) without a redeploy. The
-# compiled default is a `-latest` alias (config/config.exs); runtime.exs runs after
-# config.exs, so this wins when set. The api_key is wired separately, in :prod only.
-if model = System.get_env("GEMINI_MODEL") do
-  config :consensus, Consensus.Compose, model: model
-end
-
-# GEMINI_API_KEY configures describe-to-create's model credential. It is read in dev and
-# prod alike — so `mix phx.server` with the var exported calls the real model — but never
-# in test, which config/test.exs drives through the stub. A *missing* key is a normal
-# local state (the deterministic fallback), so only :prod warns about it (below); here the
-# key is simply wired when present. The value travels in the `x-goog-api-key` header,
-# never the URL, so it stays out of logs.
-if config_env() != :test do
-  case System.get_env("GEMINI_API_KEY") do
-    key when is_binary(key) and key != "" ->
-      config :consensus, Consensus.Compose, api_key: key
-
-    _ ->
-      :ok
-  end
-end
-
 if config_env() == :prod do
   database_path =
     System.get_env("DATABASE_PATH") ||
@@ -269,27 +245,6 @@ if config_env() == :prod do
   # `Consensus.Accounts.UserNotifier.sender/0`.
   if from = System.get_env("MAIL_FROM") do
     config :consensus, :mail_from, {System.get_env("MAIL_FROM_NAME") || "Consensus", from}
-  end
-
-  # Describe-to-create's model key is wired above (in any non-test environment) when
-  # present; here, in :prod only, its ABSENCE is worth a boot-time line — a production
-  # machine with no model assist is an operational fact, where locally it is the normal
-  # default. `suggest/1` still runs its deterministic fallback with no key, so a missing
-  # third-party key never costs a boot or a request (D-039 shape, like RESEND_API_KEY).
-  if System.get_env("GEMINI_API_KEY") in [nil, ""] do
-    # Empty stacktrace: a config warning that prints eval frames reads like a crash.
-    IO.warn(
-      """
-      GEMINI_API_KEY is not set, so describe-to-create cannot call the model.
-
-      Consensus.Compose.suggest/1 falls back to its deterministic parser: a typed
-      sentence still stages options when it can be split on commas / "and" / "or",
-      but there is no model assist, and prompts it cannot parse stage nothing.
-
-          fly secrets set GEMINI_API_KEY=...
-      """,
-      []
-    )
   end
 
   # To use a different provider instead, configure it here — these lines come after the

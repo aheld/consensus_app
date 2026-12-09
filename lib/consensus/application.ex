@@ -60,13 +60,6 @@ defmodule Consensus.Application do
       # ConsensusWeb.Endpoint (both true here); test/consensus/application_test.exs
       # asserts that range rather than an exact index.
       Consensus.LinkPreview.Cache,
-      # The describe-to-create instance of the same parameterised cache (a third child
-      # of Consensus.LinkPreview.Cache under its own table — see that module and
-      # Consensus.Compose.Cache). Keyed by the normalized compose prompt. Same
-      # after-repo/before-endpoint range as its siblings; placed here, before the
-      # Discovery cache/gate pair, so that pair's adjacency (asserted below) is
-      # untouched. test/consensus/application_test.exs asserts the range.
-      Consensus.Compose.Cache,
       # The Discovery instance of the same parameterised cache (a second child of
       # Consensus.LinkPreview.Cache under its own table — see that module and
       # docs/research/activity-discovery.md §4.5). Starting it validates the

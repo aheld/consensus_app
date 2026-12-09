@@ -29,7 +29,6 @@ defmodule ConsensusWeb.GroupLive.New do
   alias Consensus.Accounts.Scope
   alias Consensus.Activities
   alias Consensus.Activities.AnonymousOrganizer
-  alias Consensus.Compose
   alias Consensus.Deadlines
 
   @impl true
@@ -41,10 +40,6 @@ defmodule ConsensusWeb.GroupLive.New do
       socket
       |> assign(:clock, clock)
       |> assign(:now, now)
-      |> assign(:compose_prompt, "")
-      |> assign(:composing?, false)
-      |> assign(:compose_notice, nil)
-      |> assign(:staged_options, [])
       |> assign_organizer_form(%{})
       |> apply_action(socket.assigns.live_action, params)
 
@@ -232,92 +227,11 @@ defmodule ConsensusWeb.GroupLive.New do
     {:noreply, assign(socket, :custom_open?, !socket.assigns.custom_open?)}
   end
 
-  def handle_event("compose_change", %{"compose_prompt" => prompt}, socket) do
-    {:noreply, assign(socket, :compose_prompt, prompt)}
-  end
-
-  # One search, after Compose is pressed — never per keystroke. The call reaches the
-  # network, so it runs in `start_async` and never blocks this LiveView (invariant 13).
-  def handle_event("compose", %{"compose_prompt" => prompt}, socket) do
-    {:noreply,
-     socket
-     |> assign(:compose_prompt, prompt)
-     |> assign(:composing?, true)
-     |> assign(:compose_notice, nil)
-     |> start_async(:compose, fn -> Compose.suggest(prompt) end)}
-  end
-
-  def handle_event("clear_staged", _params, socket) do
-    {:noreply, assign(socket, :staged_options, [])}
-  end
-
   def handle_event("save", %{"group" => group_params} = params, socket) do
     {socket, group_params} = apply_custom_deadline(socket, params, group_params)
     socket = assign_organizer_form(socket, organizer_params(params), :validate)
 
     save_group(socket, socket.assigns.live_action, keep_selected_deadline(group_params, socket))
-  end
-
-  @impl true
-  def handle_async(:compose, {:ok, result}, socket) do
-    {:noreply, socket |> assign(:composing?, false) |> apply_compose(result)}
-  end
-
-  # A crashed suggest task is a service failure like any other: fail silent, leave the
-  # typed path exactly as it was (plan §6, "failure is silence").
-  def handle_async(:compose, {:exit, _reason}, socket) do
-    {:noreply, socket |> assign(:composing?, false) |> assign(:compose_notice, nil)}
-  end
-
-  # A good suggestion fills a blank title and stages the bare option names. It never
-  # overwrites a title the organizer already typed, and it clears any prior notice.
-  defp apply_compose(socket, {:ok, %{title: title, options: options}}) do
-    socket
-    |> maybe_fill_title(title)
-    |> assign(:staged_options, options)
-    |> assign(:compose_notice, nil)
-  end
-
-  defp apply_compose(socket, {:error, :too_long}) do
-    assign(
-      socket,
-      :compose_notice,
-      "Keep it short — just the options people would pick between, like pizza, sushi or tacos."
-    )
-  end
-
-  defp apply_compose(socket, {:error, :not_a_choice}) do
-    assign(
-      socket,
-      :compose_notice,
-      "Describe a short choice to vote on — a few options people pick between, " <>
-        "like pizza, sushi or tacos."
-    )
-  end
-
-  # The lookup ran and nothing came back. The organizer never learns it ran: the box
-  # is exactly what the typed path produces (plan §6, "failure is silence").
-  defp apply_compose(socket, {:error, :unavailable}), do: assign(socket, :compose_notice, nil)
-
-  defp maybe_fill_title(socket, title) do
-    if typed_title(socket.assigns.form) == "" do
-      params = Map.put(socket.assigns.form.params, "title", title)
-
-      changeset =
-        socket.assigns.current_scope
-        |> Activities.change_group(socket.assigns.group, params)
-        |> Map.put(:action, :validate)
-
-      assign_form(socket, changeset)
-    else
-      socket
-    end
-  end
-
-  defp stage_options(_scope, _group, []), do: :ok
-
-  defp stage_options(scope, group, options) do
-    Enum.each(options, fn name -> Activities.add_activity(scope, group, %{name: name}) end)
   end
 
   # -- the custom picker ---------------------------------------------------------------
@@ -501,7 +415,6 @@ defmodule ConsensusWeb.GroupLive.New do
                name_params(socket.assigns.organizer_form)
              ) do
           {:ok, group} ->
-            stage_options(socket.assigns.current_scope, group, socket.assigns.staged_options)
             {:noreply, push_navigate(socket, to: ~p"/groups/#{group.id}/options")}
 
           # The group and the name are one transaction (plan §7.3), so a refused name
@@ -594,9 +507,7 @@ defmodule ConsensusWeb.GroupLive.New do
   defp draft?(assigns) do
     typed_title(assigns.form) != stored_title(assigns.group) or
       deadline_moved?(assigns.selected_at, assigns.group.deadline_at) or
-      name_changed?(assigns.organizer_form) or
-      assigns.staged_options != [] or
-      String.trim(assigns.compose_prompt) != ""
+      name_changed?(assigns.organizer_form)
   end
 
   defp name_changed?(nil), do: false
@@ -646,87 +557,6 @@ defmodule ConsensusWeb.GroupLive.New do
         <h1 class="text-[31px] font-bold leading-[1.08] tracking-[-0.025em]">
           What's the<br />plan?
         </h1>
-
-        <%!-- Describe-to-create (plan §4): one sentence → a staged title + bare option
-              names. Only on :new — :edit has a saved pool the wizard owns. The lookup is
-              additive, so the manual form below always works on its own. --%>
-        <div
-          :if={@live_action == :new}
-          id="compose"
-          class="flex flex-col gap-3 border-b-2 border-dashed border-ink-30 pb-5"
-        >
-          <div class="flex flex-col gap-1">
-            <.eyebrow>Describe it</.eyebrow>
-            <p class="text-[13px] leading-[1.4] text-muted">
-              One line — the choices people would pick between. We'll stage them below.
-            </p>
-          </div>
-
-          <form
-            id="compose-form"
-            phx-change="compose_change"
-            phx-submit="compose"
-            class="flex flex-col gap-2"
-          >
-            <.input
-              type="textarea"
-              id="compose-prompt"
-              name="compose_prompt"
-              value={@compose_prompt}
-              placeholder="Dinner Friday — Indian, pizza, Italian or Chinese"
-              aria-label="Describe the choice to vote on"
-            />
-            <div class="flex items-center justify-between gap-3">
-              <%!-- The real cap is the changeset; the counter reads the server's own unit
-                    (graphemes), never a browser `maxlength` (invariant 11). Over the cap it
-                    turns tangerine as the error accent, mirroring the deadline warning. --%>
-              <span
-                id="compose-count"
-                aria-live="polite"
-                aria-label={"#{String.length(@compose_prompt)} of #{Compose.max_prompt_length()} characters"}
-                class={[
-                  "shrink-0 font-mono text-[11px]",
-                  (String.length(@compose_prompt) > Compose.max_prompt_length() &&
-                     "font-semibold text-tangerine") || "text-muted"
-                ]}
-              >
-                {String.length(@compose_prompt)}/{Compose.max_prompt_length()}
-              </span>
-              <.button
-                type="submit"
-                phx-disable-with="Composing…"
-                disabled={@composing? or String.trim(@compose_prompt) == ""}
-              >
-                Compose →
-              </.button>
-            </div>
-          </form>
-
-          <p
-            :if={@compose_notice}
-            id="compose-notice"
-            aria-live="polite"
-            class="text-[13px] font-medium leading-[1.4] text-tangerine"
-          >
-            {@compose_notice}
-          </p>
-
-          <div :if={@staged_options != []} id="staged-options" class="flex flex-col gap-2">
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="font-mono text-[11px] uppercase tracking-wide text-muted">
-                Will add
-              </span>
-              <.pill :for={name <- @staged_options} tone={:mint}>{name}</.pill>
-            </div>
-            <button
-              type="button"
-              phx-click="clear_staged"
-              class="self-start text-[12px] font-semibold text-muted underline underline-offset-2 hover:text-ink"
-            >
-              Clear
-            </button>
-          </div>
-        </div>
 
         <.form
           for={@form}
