@@ -67,9 +67,10 @@ config :consensus, Consensus.LinkPreview, fetcher: Consensus.LinkPreview.Fetcher
 # Consensus.Compose (describe-to-create) reaches Gemini through this client
 # (config/test.exs swaps in a stub). `model` is the one knob — a `-latest` alias so
 # it tracks current Flash, overridable at runtime via GEMINI_MODEL (config/runtime.exs);
-# swapping providers is a one-line client change. `api_key` is injected in prod from
-# the GEMINI_API_KEY secret and left unset everywhere else, so with no key
-# `suggest/1` runs its deterministic fallback rather than failing (D-039 shape).
+# swapping providers is a one-line client change. `api_key` is injected from the
+# GEMINI_API_KEY env var in any non-test environment (prod secret, or a dev var for a
+# live `mix phx.server`); test leaves it to the stub. With no key `suggest/1` runs its
+# deterministic fallback rather than failing (D-039 shape — see config/runtime.exs).
 config :consensus, Consensus.Compose,
   client: Consensus.Compose.Client.Gemini,
   endpoint: "https://generativelanguage.googleapis.com/v1beta",
