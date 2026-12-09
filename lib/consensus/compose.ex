@@ -48,6 +48,16 @@ defmodule Consensus.Compose do
   @separators ~r/\s*,\s*|\s+and\s+|\s+or\s+/iu
 
   @doc """
+  The cap, in characters, that `suggest/1` enforces on a trimmed prompt.
+
+  Public so the `01 setup` compose box can render a live counter in the same
+  unit the server actually measures (graphemes via `String.length/1`), rather
+  than a `maxlength` attribute the browser counts differently (invariant 11).
+  """
+  @spec max_prompt_length() :: pos_integer()
+  def max_prompt_length, do: @max_prompt_length
+
+  @doc """
   Turns a typed sentence into a staged `%{title, options}` for the wizard.
 
   Guards and routing, in order (see `docs/plans/describe-to-create.md`):

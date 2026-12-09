@@ -20,9 +20,18 @@ defmodule Consensus.ComposeClientStub do
   def generate(prompt, opts) do
     case lookup() do
       nil -> {:error, :not_configured}
-      fun -> fun.(prompt, opts)
+      fun -> normalize(fun.(prompt, opts))
     end
   end
+
+  # The behaviour specifies an `{:ok, _}` result carries `:is_choice`, and the real
+  # Gemini decoder always sets it. A test that means "a real choice" can therefore
+  # leave the key off its `{:ok, %{title:, options:}}` stub and get `is_choice: true`;
+  # a test exercising the non-choice path sets `is_choice: false` explicitly and that
+  # is preserved. Keeps the stub honest to the contract without the boilerplate.
+  defp normalize({:ok, %{is_choice: _} = result}), do: {:ok, result}
+  defp normalize({:ok, %{} = result}), do: {:ok, Map.put(result, :is_choice, true)}
+  defp normalize(other), do: other
 
   @doc """
   Installs the response function for this process and anything it spawns. The
